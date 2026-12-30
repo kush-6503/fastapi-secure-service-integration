@@ -15,7 +15,7 @@ flowchart LR
 - Idempotency keys, retry limit of three, SSRF allow-list
 - Alembic migrations
 
-Latest local run (December 2026, SQLite): **12 tests passed** against both running services. PostgreSQL CI and Docker Compose are not yet verified.
+Latest local run (December 2026, SQLite): **12 tests passed** against both running services. The same 12 tests pass against PostgreSQL in GitHub Actions. Docker Compose is not verified.
 
 ## Run
 
