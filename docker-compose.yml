@@ -1,0 +1,73 @@
+# Local demo ONLY. Provide credentials via .env; do not commit .env.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-integrations}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      retries: 20
+    volumes: ["dbdata:/var/lib/postgresql/data"]
+  init:
+    build: .
+    command: alembic upgrade head
+    environment: &env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-integrations}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+    depends_on:
+      db: {condition: service_healthy}
+  vendors:
+    build: .
+    command: uvicorn vendor_service:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8002:8000"]
+    environment: *env
+    depends_on:
+      init: {condition: service_completed_successfully}
+  orders:
+    build: .
+    command: uvicorn order_service:app --host 0.0.0.0 --port 8000
+    ports: ["127.0.0.1:8003:8000"]
+    environment:
+      <<: *env
+      VENDOR_URL: http://vendors:8000
+      WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+      WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:?set webhook secret}
+    depends_on:
+      init: {condition: service_completed_successfully}
+      vendors: {condition: service_started}
+  worker:
+    build: .
+    command: sh -c 'while true; do python dispatch_worker.py; sleep 5; done'
+    environment:
+      <<: *env
+      WEBHOOK_ALLOWED_HOSTS: ${WEBHOOK_ALLOWED_HOSTS:-}
+      WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:?set webhook secret}
+    depends_on:
+      init: {condition: service_completed_successfully}
+  tests:
+    profiles: ["test"]
+    build: .
+    command: python -m pytest -q tests
+    environment:
+      <<: *env
+      VENDOR_URL: http://vendors:8000
+      ORDER_URL: http://orders:8000
+      WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:?set webhook secret}
+    depends_on: [vendors,orders]
+volumes:
+  dbdata:
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes: ["./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on: [orders]
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set Grafana password}
+    depends_on: [prometheus]

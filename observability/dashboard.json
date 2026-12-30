@@ -1,0 +1,1 @@
+{"title":"Vendor Integration Webhooks","schemaVersion":39,"panels":[{"type":"timeseries","title":"Webhook attempts by result","targets":[{"expr":"sum by(result)(rate(vendor_webhook_attempts_total[5m]))"}],"gridPos":{"x":0,"y":0,"w":12,"h":8}}],"time":{"from":"now-1h","to":"now"}}
